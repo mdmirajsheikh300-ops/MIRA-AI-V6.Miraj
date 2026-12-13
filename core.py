@@ -1,4 +1,4 @@
-"""MIRA AI V10 core: transparent market-data and research functions."""
+"""MIRA AI V11 core: transparent market-data and research functions."""
 from __future__ import annotations
 import time
 from datetime import datetime, timezone

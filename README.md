@@ -1,24 +1,18 @@
-# MIRA AI V10 — Audited Market Intelligence
+# MIRA AI V11 — Personal Real-Market Trading Copilot
 
-A Streamlit research dashboard using real public market data, explainable technical rules, a locally trained Random Forest direction classifier, multi-timeframe analysis, order-book snapshot, candlestick charts, scanner, directional backtest and paper journal.
+## Included
+- Binance Spot public real-market candles and order-book snapshot.
+- Twelve Data optional feed for supported FX pairs, metals and selected stocks.
+- Candlestick chart with EMA, Bollinger Bands, volume, RSI and last completed-candle CALL/PUT marker.
+- Rule-based technical analysis plus Random Forest directional research model.
+- Multi-timeframe, market scanner, historical spot-direction backtest and session paper journal.
+- Clear distinction between model validation accuracy, model vote share and broker payout.
+- Strict real-market-only policy: no OTC or synthetic quotes.
 
-## Files
-- `app.py` — Streamlit user interface
-- `core.py` — market data, indicators, ML, structure and backtest logic
-- `requirements.txt` — dependencies
-- `START_HERE_BANGLA.txt` — Android deployment steps
+## Deployment
+Upload `app.py`, `core.py`, `requirements.txt`, `README.md`, and `START_HERE_BANGLA.txt` to the repository root, commit, then reboot Streamlit.
 
-## Real data
-- Crypto: Binance public Spot REST API, using `data-api.binance.vision` and `api.binance.com` fallback.
-- Forex/Metals: optional Twelve Data API key, subject to provider plan, symbol coverage and quotas.
+## Limitations
+This is a personal market-research assistant, not a broker or a licensed investment service. It does not execute orders or connect to Quotex. It does not provide OTC data. Binance uses REST polling, not a persistent WebSocket feed. Forex/Metals/Stocks require a Twelve Data API key and provider coverage. It is not a trained foundation model; it uses technical rules and a Random Forest model trained on downloaded candles. Its backtest is a simplified spot-direction simulation, not a payout-adjusted binary options backtest. No win rate or profit is guaranteed.
 
-## Important limits
-- REST polling, not a persistent WebSocket stream.
-- No Quotex OTC/broker feed or order execution.
-- No binary-options payout-adjusted expiry backtest.
-- ML is a Random Forest trained on recent downloaded candle history, not a guaranteed or proprietary superintelligence.
-- Vote shares are not calibrated probabilities; holdout accuracy is not future trading win rate.
-- Journal is session-based; export CSV.
-
-## Validation performed
-Python syntax/AST checks and synthetic-data tests of indicators, rule signal, ML pipeline and backtest are run during packaging. Actual Streamlit Cloud deployment, external API reachability, provider quotas and Android browser speech behavior must be verified in the user's deployment.
+The code was syntax-checked and the ZIP contents verified. Live deployment, exchange access, provider quota, and Android browser voice behavior must be tested after deployment.

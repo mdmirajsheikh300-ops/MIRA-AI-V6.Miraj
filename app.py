@@ -10,7 +10,7 @@ from core import (fetch_binance_klines, fetch_orderbook, fetch_twelvedata, add_i
                   make_features, rule_signal, train_ml_direction, support_resistance,
                   market_structure, backtest_directional, candle_seconds, MarketDataError)
 
-st.set_page_config(page_title="MIRA AI V10 | Market Intelligence",page_icon="🧠",layout="wide",initial_sidebar_state="expanded")
+st.set_page_config(page_title="MIRA AI V11 | Personal Trading Copilot",page_icon="🧠",layout="wide",initial_sidebar_state="expanded")
 st.markdown("""
 <style>
 .stApp{background:radial-gradient(ellipse at 15% 0%,#1b2c48 0%,#0a101d 48%,#070b12 100%);color:#eaf1ff}
@@ -25,16 +25,31 @@ st.markdown("""
 .muted{color:#92a7c6;font-size:12px}
 div[data-testid="stMetric"]{background:#101c2e;border:1px solid #293e5d;padding:12px 14px;border-radius:13px}
 </style>
-<div class="hero"><div class="kicker">LIVE MARKET DATA · EXPLAINABLE AI RESEARCH · V10</div><h1>🧠 MIRA AI <span style="color:#66d7ff">OVERWATCH</span></h1><p>Market intelligence terminal · ML-assisted direction model · Multi-timeframe confirmation · Risk research lab</p></div>
+<div class="hero"><div class="kicker">LIVE MARKET DATA · PERSONAL MARKET INTELLIGENCE · V11</div><h1>🧠 MIRA AI <span style="color:#66d7ff">PERSONAL COPILOT</span></h1><p>Real markets only · Chart-native entry markers · ML-assisted research · Multi-timeframe confirmation · Personal risk lab</p></div>
 """,unsafe_allow_html=True)
 
-CRYPTO=["BTCUSDT","ETHUSDT","BNBUSDT","SOLUSDT","XRPUSDT","DOGEUSDT","ADAUSDT","TRXUSDT","LINKUSDT","AVAXUSDT","LTCUSDT","DOTUSDT","BCHUSDT","ATOMUSDT","NEARUSDT"]
+CRYPTO=["BTCUSDT","ETHUSDT","BNBUSDT","SOLUSDT","XRPUSDT","DOGEUSDT","ADAUSDT","TRXUSDT","LINKUSDT","AVAXUSDT","LTCUSDT","DOTUSDT","BCHUSDT","ATOMUSDT","NEARUSDT","ETCUSDT","FILUSDT","APTUSDT","ARBUSDT","OPUSDT","SUIUSDT","TONUSDT"]
+FX_METALS={
+"EUR/AUD":"EUR/AUD","GBP/CHF":"GBP/CHF","USD/INR":"USD/INR","CAD/CHF":"CAD/CHF",
+"USD/PHP":"USD/PHP","USD/BRL":"USD/BRL","USD/CAD":"USD/CAD","AUD/NZD":"AUD/NZD",
+"NZD/JPY":"NZD/JPY","CHF/JPY":"CHF/JPY","USD/EGP":"USD/EGP","AUD/USD":"AUD/USD",
+"AUD/CHF":"AUD/CHF","EUR/USD":"EUR/USD","GBP/NZD":"GBP/NZD","USD/COP":"USD/COP",
+"USD/BDT":"USD/BDT","AUD/CAD":"AUD/CAD","GBP/CAD":"GBP/CAD","EUR/CAD":"EUR/CAD",
+"USD/IDR":"USD/IDR","CAD/JPY":"CAD/JPY","AUD/JPY":"AUD/JPY","EUR/CHF":"EUR/CHF",
+"EUR/GBP":"EUR/GBP","EUR/JPY":"EUR/JPY","GBP/AUD":"GBP/AUD","GBP/JPY":"GBP/JPY",
+"NZD/CAD":"NZD/CAD","GBP/USD":"GBP/USD","USD/JPY":"USD/JPY","USD/CHF":"USD/CHF",
+"NZD/USD":"NZD/USD","EUR/NZD":"EUR/NZD","EUR/SEK":"EUR/SEK","EUR/PLN":"EUR/PLN",
+"XAU/USD · Gold":"XAU/USD","XAG/USD · Silver":"XAG/USD",
+"AAPL · Apple":"AAPL","MSFT · Microsoft":"MSFT","NVDA · Nvidia":"NVDA","TSLA · Tesla":"TSLA",
+"SPY · S&P 500 ETF":"SPY","QQQ · Nasdaq 100 ETF":"QQQ","DIA · Dow ETF":"DIA"
+}
 FX_METALS={"EUR/USD":"EUR/USD","GBP/USD":"GBP/USD","USD/JPY":"USD/JPY","AUD/USD":"AUD/USD","USD/CAD":"USD/CAD","XAU/USD · Gold":"XAU/USD","XAG/USD · Silver":"XAG/USD"}
 TF_MAP={"1m":"1m","3m":"3m","5m":"5m","15m":"15m","30m":"30m","1h":"1h","4h":"4h"}
 
+@st.cache_data(ttl=5, show_spinner=False)
 def load_data(asset,market_type,interval,api_key):
     if market_type=="Crypto · Binance Spot": return fetch_binance_klines(asset,interval,500)
-    if not api_key: raise MarketDataError("Forex/Metals-এর জন্য Twelve Data-এর API key দিতে হবে। খালি key দিয়ে লাইভ ডেটা দেখানো হবে না।")
+    if not api_key: raise MarketDataError("Forex/Metals/Stocks-এর জন্য Twelve Data API key দিতে হবে। খালি key দিয়ে লাইভ ডেটা দেখানো হবে না।")
     return fetch_twelvedata(asset,interval,api_key,500)
 
 def build_chart(df,title,overlays=True):
@@ -59,25 +74,25 @@ def fmt(v):
 
 def signal_panel(sig,up,down,ml):
     cl="good" if sig=="CALL" else "bad" if sig=="PUT" else "wait"
-    st.markdown(f'<div class="{cl}"><div class="muted">MIRA AI DECISION · CLOSED CANDLE · NOT A GUARANTEED ENTRY</div><div style="font-size:34px;font-weight:900">{sig}</div><div>Rule evidence: Bull {up}/7 · Bear {down}/7</div><div class="muted">ML direction: {ml}</div></div>',unsafe_allow_html=True)
+    st.markdown(f'<div class="{cl}"><div class="muted">MIRA AI DECISION · CLOSED CANDLE · WAIT FOR NEXT-CANDLE CONFIRMATION</div><div style="font-size:34px;font-weight:900">{sig}</div><div>Rule evidence: Bull {up}/7 · Bear {down}/7</div><div class="muted">ML direction: {ml}</div></div>',unsafe_allow_html=True)
 
 with st.sidebar:
-    st.markdown("## 🎛️ MIRA Control Room")
-    market_type=st.radio("Market source",["Crypto · Binance Spot","Forex / Metals · Twelve Data"],index=0)
+    st.markdown("## 🎛️ MIRA Personal Control Room")
+    market_type=st.radio("Market source",["Crypto · Binance Spot","Forex / Metals / Stocks · Twelve Data"],index=0)
     if market_type.startswith("Crypto"):
         asset=st.selectbox("Trading pair",CRYPTO)
         tv_symbol="BINANCE:"+asset
     else:
-        chosen=st.selectbox("Forex / Metal",list(FX_METALS.keys()))
+        chosen=st.selectbox("Real-market instrument",list(FX_METALS.keys()))
         asset=FX_METALS[chosen]
         tv_symbol=asset.replace("/","")
     interval=st.selectbox("Main timeframe",list(TF_MAP),index=2)
-    api_key=st.text_input("Twelve Data API key (Forex/Metals only)",type="password",help="Optional provider key. Do not send it to ChatGPT or anyone.") if market_type.startswith("Forex") else ""
+    api_key=st.text_input("Twelve Data API key (non-crypto markets)",type="password",help="Optional provider key. Do not send it to ChatGPT or anyone.") if market_type.startswith("Forex") else ""
     refresh=st.selectbox("Refresh interval",["Off","5 sec","10 sec","20 sec","30 sec"],index=2)
     chart_on=st.toggle("Advanced chart overlays",True)
     st.divider(); st.markdown("### Data status")
-    st.caption("Crypto: real Binance Spot public data. Forex/Metals: optional Twelve Data feed and its plan limits.")
-    st.caption("No Quotex login, OTC feed, or auto-trading.")
+    st.caption("Crypto: real Binance Spot data. Other instruments: Twelve Data feed, API key and plan coverage required.")
+    st.caption("No OTC/synthetic market, no broker login, no auto-trading.")
 
 if refresh!="Off":
     try:
@@ -95,7 +110,7 @@ except Exception as exc:
 if data_error:
     st.error("LIVE DATA CONNECTION FAILED — No synthetic price or signal will be displayed.")
     st.code(data_error)
-    st.info("Check internet, symbol, provider availability, API quota and key. Crypto Binance data uses the free public endpoint; Forex/Metals require an API key.")
+    st.info("Check internet, symbol, provider availability, API quota and key. Crypto Binance data uses the free public endpoint; Forex/Metals/Stocks require an API key and provider coverage.")
 else:
     x=make_features(df)
     # Binance/Twelve Data final candle may be in progress; decision uses previous completed candle.
@@ -118,7 +133,22 @@ else:
     signal_panel(final_signal,up,down,ml_dir)
     left,right=st.columns([1.7,1])
     with left:
-        st.plotly_chart(build_chart(x,asset,chart_on),use_container_width=True)
+        fig = build_chart(x,asset,chart_on)
+        # Mark only the most recently completed candle. The marker is an observation,
+        # not an instruction to enter at a guaranteed future price.
+        if final_signal in ("CALL","PUT"):
+            mark_x = x.open_time.iloc[-2]
+            mark_y = float(x.low.iloc[-2] - x.atr.iloc[-2]*0.35) if final_signal=="CALL" else float(x.high.iloc[-2] + x.atr.iloc[-2]*0.35)
+            fig.add_trace(go.Scatter(
+                x=[mark_x], y=[mark_y], mode="markers+text",
+                marker=dict(symbol="arrow-up" if final_signal=="CALL" else "arrow-down",
+                            size=24, color="#18d89b" if final_signal=="CALL" else "#ff536b",
+                            line=dict(width=1,color="white")),
+                text=[f"{final_signal} · CLOSED CANDLE"], textposition="top center",
+                textfont=dict(color="#eaf1ff",size=11), name="MIRA signal marker",
+                hovertemplate=f"{final_signal} signal on completed candle<extra></extra>"
+            ), row=1, col=1)
+        st.plotly_chart(fig,use_container_width=True)
         if market_type.startswith("Crypto"):
             tv_url=f"https://www.tradingview.com/chart/?symbol={tv_symbol}"
             st.link_button("Open same pair on TradingView",tv_url)
@@ -203,7 +233,7 @@ with tabs[1]:
         else: st.warning("Timeframes disagree or data is missing. NO TRADE is the conservative result.")
 with tabs[2]:
     st.markdown("### Walk-forward style directional research")
-    st.warning("This is a simplified spot-direction simulation. It is not Quotex binary-option backtesting; no broker payout, expiry settlement, OTC prices, latency or execution slippage model is included.")
+    st.warning("This is a simplified real-market spot-direction simulation. It is not binary-option backtesting; no broker payout, expiry settlement, OTC prices, latency or execution slippage model is included.")
     h=st.slider("Holding horizon (candles)",1,10,3); fee=st.number_input("Assumed one-way fee (basis points)",min_value=0.0,max_value=100.0,value=10.0,step=1.0)
     if st.button("Run historical strategy test"):
         try:
@@ -225,12 +255,14 @@ with tabs[3]:
     else: st.info("No paper trades saved yet.")
 with tabs[4]:
     st.markdown("### Honest system diagnostics")
-    st.write("**Real data:** Binance Spot public REST candles and top-of-book depth. Optional Twelve Data feed for Forex/Metals with user's own API key.")
-    st.write("**Live behavior:** REST polling every 5–30 seconds when enabled; not a persistent WebSocket stream.")
+    st.write("**Real data:** Binance Spot public REST candles and top-of-book depth. Optional Twelve Data feed for supported Forex, Metals and selected Stocks with user's own API key.")
+    st.write("**Real-market-only policy:** OTC, synthetic broker prices and fabricated quotes are excluded. Unsupported symbols show provider errors instead of substitute prices.")
+    st.write("**Payout vs accuracy:** broker payout is not fetched or represented as model accuracy. Historical hit rate, model validation score and model vote share are separate metrics.")
+    st.write("**Live behavior:** REST polling with a short cache and Streamlit refresh. This is not a persistent WebSocket stream; exchange/provider timestamps are displayed and data age must be checked.")
     st.write("**Intelligence:** rule-based technical analysis plus a Random Forest model trained on recent downloaded historical candles. This is not a proprietary foundation model or guaranteed predictor.")
     st.write("**Model validation:** chronological holdout classification score shown in the main panel; may overfit and is not a trading win rate.")
-    st.write("**Unavailable in this build:** Quotex OTC quote feed, broker execution, automatic trade placement, verified payout-adjusted binary backtest, live news sentiment, institutional order-flow / spoofing detection.")
+    st.write("**Unavailable in this build:** Quotex OTC quote feed (intentionally excluded), broker execution, automatic trade placement, verified payout-adjusted binary backtest, live news sentiment, institutional order-flow / spoofing detection, guaranteed entry-second prediction.")
     st.write("**Persistence:** paper journal is session memory and can reset when the hosted app restarts; export CSV to keep a copy.")
     st.write("**Data failure policy:** if provider data is unavailable, MIRA AI displays an error instead of inventing prices or signals.")
 
-st.caption("MIRA AI V10 · Research software · No guaranteed accuracy or profit · Not financial advice")
+st.caption("MIRA AI V11 · Personal real-market research copilot · No guaranteed accuracy or profit · Not financial advice")
