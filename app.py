@@ -9,7 +9,7 @@ from urllib.parse import quote
 
 st.set_page_config(page_title="MIRA AI V6", page_icon="🧠", layout="wide")
 
-BINANCE = "https://api.binance.com/api/v3/klines"
+BINANCE = "https://data-api.binance.vision/api/v3/klines"
 SYMBOLS = ["BTCUSDT","ETHUSDT","BNBUSDT","SOLUSDT","XRPUSDT","DOGEUSDT",
            "ADAUSDT","LINKUSDT","AVAXUSDT","TRXUSDT","LTCUSDT","DOTUSDT"]
 INTERVALS = {"1 minute":"1m","2 minutes":"1m","5 minutes":"5m",
