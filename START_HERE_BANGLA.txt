@@ -1,0 +1,22 @@
+MIRA AI V10 — ANDROID SETUP
+
+1) ZIP Extract করুন।
+2) GitHub-এ আপনার আগের MIRA-AI repository খুলুন।
+3) app.py, core.py, requirements.txt — এই তিনটি ফাইল repository ROOT-এ upload করে পুরোনো একই নামের ফাইল replace করুন।
+4) Commit changes করুন।
+5) Streamlit Community Cloud → আপনার app → Reboot app.
+6) প্রথমবার scikit-learn-সহ dependency install হতে কিছু সময় লাগতে পারে।
+7) Overview-এ DATA SOURCE, last closed candle time এবং live price দেখুন।
+8) Forex/Gold/Silver চাইলে sidebar-এ Twelve Data API key দিন। API key কাউকে পাঠাবেন না। Free plan-এ quota ও instrument সীমা থাকতে পারে।
+9) কোনো error এলে সম্পূর্ণ error text পাঠান; password/API key পাঠাবেন না।
+
+বাস্তব সংযোগ:
+- Crypto: Binance public Spot REST API; refresh polling, persistent WebSocket নয়।
+- Forex/Metals: optional Twelve Data API key; provider quota/availability-র অধীন।
+
+সীমাবদ্ধতা:
+- Quotex OTC বা broker feed নেই।
+- Auto trade নেই।
+- Binary option payout/expiry verified backtest নেই।
+- ML model recent downloaded candles-এ train হয়; এটি 100% accurate নয় এবং win probability নয়।
+- Journal session memory-তে থাকে; CSV export করে রাখুন।
