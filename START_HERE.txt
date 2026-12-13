@@ -1,0 +1,9 @@
+MIRA AI V6 - START HERE
+
+1) Open GitHub repository.
+2) Upload/replace app.py and requirements.txt in the repository root.
+3) Commit changes.
+4) Open Streamlit Community Cloud.
+5) Wait for app reboot. If it shows an error, copy the complete error text.
+
+Do not delete unrelated repository files. Do not share broker passwords, OTPs, cookies, or recovery codes.
