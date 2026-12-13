@@ -20,3 +20,6 @@
 
 ## Important limitations
 This is not a guaranteed-profit system, not a trained ML model, and not connected to Quotex or other brokers. It does not provide OTC quotes or place trades. Countdown is not an instruction to enter. Forex/metals provider integration is not activated in this free-first build. Validate any strategy with historical data and demo trading before risking money.
+
+
+451 API FIX: Public crypto candle data uses Binance's official data-api.binance.vision endpoint.
