@@ -2,68 +2,143 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
-import requests, time, math
+import requests, time
 from datetime import datetime, timezone
-import streamlit.components.v1 as components
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 
-st.set_page_config(page_title="MIRA AI V7", page_icon="🧠", layout="wide")
+st.set_page_config(page_title="MIRA AI V8 | Trading Intelligence", page_icon="🧠", layout="wide")
 
-st.title("🧠 MIRA AI V7 — Smart Entry Intelligence")
-st.caption("Free-first • Completed-candle analysis • Multi-timeframe checks • Bengali voice • Manual execution only")
-st.warning("গবেষণা/ডেমো টুল। ১০০% নির্ভুলতা বা লাভের নিশ্চয়তা নেই। Quotex OTC বা broker execution-এর সঙ্গে এই ডেটা এক নয়।")
+# ---------- Session state: initialize BEFORE any widgets using these keys ----------
+if "paper_records" not in st.session_state:
+    st.session_state.paper_records = []
+if "last_voice_signature" not in st.session_state:
+    st.session_state.last_voice_signature = ""
 
-# Sidebar controls
-st.sidebar.header("⚙️ Market Controls")
-symbols = ["BTCUSDT","ETHUSDT","BNBUSDT","SOLUSDT","XRPUSDT","DOGEUSDT","ADAUSDT","LINKUSDT","AVAXUSDT","TRXUSDT","LTCUSDT","DOTUSDT"]
-symbol = st.sidebar.selectbox("Market", symbols)
-tf = st.sidebar.selectbox("Analysis timeframe", ["1m","5m","15m","1h"], index=1)
-scan_auto = st.sidebar.checkbox("Auto refresh", value=True)
-refresh_s = st.sidebar.select_slider("Refresh interval (seconds)", options=[5,10,15,30,60], value=10)
-entry_window = st.sidebar.slider("Entry window after candle opens (seconds)", 3, 30, 12)
-min_score = st.sidebar.slider("Minimum signal score", 60, 95, 75, 5)
-auto_voice = st.sidebar.checkbox("Auto Bengali voice alert", value=False)
-st.sidebar.caption("Auto refresh 5–60s; data requests are cached to reduce provider load.")
+# ---------- Theme / layout ----------
+st.markdown("""
+<style>
+.block-container {padding-top: 1.1rem; padding-bottom: 2.5rem; max-width: 1500px;}
+[data-testid="stMetric"] {background: linear-gradient(135deg, rgba(70,90,150,.16), rgba(20,170,150,.08)); border: 1px solid rgba(130,150,190,.25); padding: 13px 15px; border-radius: 14px;}
+.hero {padding: 20px 22px; border-radius: 18px; background: linear-gradient(115deg,#101b36,#202b55 55%,#123c4b); border:1px solid #33476c; color:#f4f7ff; margin-bottom: 12px;}
+.hero h1 {margin:0; font-size:2rem; letter-spacing:.3px;}
+.hero p {margin:.35rem 0 0 0; color:#c7d5ee;}
+.small-muted {color:#9aa8bd; font-size:.85rem;}
+.signal-call {padding:14px 16px;border-radius:14px;background:rgba(0,170,120,.13);border:1px solid rgba(0,190,130,.45);}
+.signal-put {padding:14px 16px;border-radius:14px;background:rgba(220,70,85,.13);border:1px solid rgba(230,80,90,.45);}
+.signal-none {padding:14px 16px;border-radius:14px;background:rgba(130,140,160,.12);border:1px solid rgba(150,160,180,.35);}
+div[data-testid="stTabs"] button {font-weight:600;}
+</style>
+""", unsafe_allow_html=True)
 
-# optional auto refresh
-if scan_auto:
+st.markdown("""
+<div class="hero">
+  <h1>🧠 MIRA AI V8</h1>
+  <p>PRO TRADING INTELLIGENCE · LIVE MARKET MONITOR · SMART ENTRY RESEARCH</p>
+  <p class="small-muted">Free-first data · Explainable signals · Multi-timeframe · Bengali voice · Manual execution</p>
+</div>
+""", unsafe_allow_html=True)
+
+st.warning("গুরুত্বপূর্ণ: এটি গবেষণা ও ডেমো সফটওয়্যার। ১০০% accuracy বা profit সম্ভব নয়। কোনো সিগন্যালকে নিশ্চিত ট্রেড নির্দেশ মনে করবে না।")
+
+# ---------- Market configuration ----------
+CRYPTO = {
+    "Bitcoin (BTCUSDT)": "BTCUSDT", "Ethereum (ETHUSDT)": "ETHUSDT",
+    "BNB (BNBUSDT)": "BNBUSDT", "Solana (SOLUSDT)": "SOLUSDT",
+    "XRP (XRPUSDT)": "XRPUSDT", "Dogecoin (DOGEUSDT)": "DOGEUSDT",
+    "Cardano (ADAUSDT)": "ADAUSDT", "Chainlink (LINKUSDT)": "LINKUSDT",
+    "Avalanche (AVAXUSDT)": "AVAXUSDT", "TRON (TRXUSDT)": "TRXUSDT",
+    "Litecoin (LTCUSDT)": "LTCUSDT", "Polkadot (DOTUSDT)": "DOTUSDT"
+}
+FOREX = {"EUR/USD":"EUR/USD","GBP/USD":"GBP/USD","USD/JPY":"USD/JPY","AUD/USD":"AUD/USD","USD/CHF":"USD/CHF","USD/CAD":"USD/CAD"}
+METALS = {"Gold (XAU/USD)":"XAU/USD","Silver (XAG/USD)":"XAG/USD"}
+TF_SECONDS = {"1m":60,"5m":300,"15m":900,"30m":1800,"1h":3600,"4h":14400}
+TD_INTERVAL = {"1m":"1min","5m":"5min","15m":"15min","30m":"30min","1h":"1h","4h":"4h"}
+
+st.sidebar.markdown("## ⚙️ Control Center")
+family = st.sidebar.selectbox("Market category", ["Crypto • 24/7 spot", "Forex • Twelve Data", "Metals • Twelve Data"])
+if family.startswith("Crypto"):
+    asset_map = CRYPTO
+elif family.startswith("Forex"):
+    asset_map = FOREX
+else:
+    asset_map = METALS
+asset_label = st.sidebar.selectbox("Select market", list(asset_map.keys()))
+asset = asset_map[asset_label]
+timeframe = st.sidebar.selectbox("Main timeframe", list(TF_SECONDS.keys()), index=1)
+refresh_on = st.sidebar.toggle("Auto refresh", value=True)
+refresh_secs = st.sidebar.select_slider("Refresh seconds", options=[10,15,30,60,120], value=30)
+entry_window = st.sidebar.slider("Entry observation window (seconds)", 3, 30, 12)
+signal_threshold = st.sidebar.slider("Minimum alignment score", 60, 95, 75, 5)
+td_key = ""
+if not family.startswith("Crypto"):
+    try:
+        td_key = st.secrets.get("TWELVE_DATA_API_KEY", "")
+    except Exception:
+        td_key = ""
+    td_key = st.sidebar.text_input("Twelve Data API key (optional)", value=td_key, type="password",
+                                   help="Forex/Gold/Silver data needs a provider key. Do not paste exchange or broker passwords.")
+st.sidebar.caption("কোনো broker login/API secret প্রয়োজন নেই।")
+
+if refresh_on:
     try:
         from streamlit_autorefresh import st_autorefresh
-        st_autorefresh(interval=refresh_s*1000, key="mira_refresh")
+        st_autorefresh(interval=refresh_secs*1000, key="mira_v8_refresh")
     except Exception:
-        st.sidebar.info("Auto-refresh package unavailable; use manual refresh.")
+        st.sidebar.caption("Auto-refresh package unavailable; use browser refresh.")
 
-INTERVALS = {"1m":"1m","5m":"5m","15m":"15m","1h":"1h"}
-
+# ---------- Data providers ----------
 @st.cache_data(ttl=8, show_spinner=False)
-def get_klines(sym, interval, limit=300):
-    urls = [
-        "https://data-api.binance.vision/api/v3/klines",
-        "https://api.binance.com/api/v3/klines",
-    ]
+def fetch_binance(symbol, interval, limit=350):
     errors=[]
-    for url in urls:
+    for endpoint in ["https://data-api.binance.vision/api/v3/klines",
+                     "https://api.binance.com/api/v3/klines"]:
         try:
-            r=requests.get(url, params={"symbol":sym,"interval":interval,"limit":limit}, timeout=8,
-                           headers={"User-Agent":"MIRA-AI-V7/1.0"})
+            r=requests.get(endpoint, params={"symbol":symbol,"interval":interval,"limit":limit},
+                           timeout=10, headers={"User-Agent":"MIRA-AI-V8/1.0"})
             if r.status_code == 451:
-                errors.append(f"{url}: HTTP 451")
+                errors.append("HTTP 451 region/network restriction")
                 continue
             r.raise_for_status()
             raw=r.json()
             if not isinstance(raw,list) or len(raw)<80:
-                raise ValueError("Insufficient candle data")
+                raise ValueError("Insufficient candles")
             cols=["open_time","open","high","low","close","volume","close_time","quote_volume","trades","taker_base","taker_quote","ignore"]
             df=pd.DataFrame(raw,columns=cols)
             for c in ["open","high","low","close","volume"]:
                 df[c]=pd.to_numeric(df[c],errors="coerce")
-            df["open_time"]=pd.to_datetime(df["open_time"],unit="ms",utc=True)
-            df["close_time"]=pd.to_datetime(df["close_time"],unit="ms",utc=True)
-            return df.dropna().reset_index(drop=True), url
+            df["open_time"]=pd.to_datetime(df.open_time,unit="ms",utc=True)
+            df["close_time"]=pd.to_datetime(df.close_time,unit="ms",utc=True)
+            return df.dropna().reset_index(drop=True), "Binance public spot"
         except Exception as e:
-            errors.append(f"{url}: {str(e)[:120]}")
-    raise RuntimeError(" | ".join(errors))
+            errors.append(str(e)[:130])
+    raise RuntimeError("Binance data unavailable: " + " | ".join(errors))
 
-def calc_indicators(df):
+@st.cache_data(ttl=20, show_spinner=False)
+def fetch_twelvedata(symbol, interval, api_key, outputsize=350):
+    if not api_key:
+        raise RuntimeError("Forex/Metals-এর জন্য Twelve Data API key প্রয়োজন। Crypto category বেছে নিলে key লাগে না।")
+    params={"symbol":symbol,"interval":TD_INTERVAL[interval],"outputsize":outputsize,"apikey":api_key,"format":"JSON","timezone":"UTC"}
+    r=requests.get("https://api.twelvedata.com/time_series",params=params,timeout=15)
+    r.raise_for_status()
+    data=r.json()
+    if "values" not in data:
+        raise RuntimeError(data.get("message",data.get("code","Provider returned no values")))
+    df=pd.DataFrame(data["values"]).iloc[::-1].reset_index(drop=True)
+    df["open_time"]=pd.to_datetime(df["datetime"],utc=True)
+    for c in ["open","high","low","close"]:
+        df[c]=pd.to_numeric(df[c],errors="coerce")
+    df["volume"]=pd.to_numeric(df.get("volume",0),errors="coerce").fillna(0)
+    df["close_time"]=df.open_time + pd.to_timedelta(TF_SECONDS[interval]-1,unit="s")
+    return df.dropna(subset=["open","high","low","close"]), "Twelve Data"
+
+def load_data(symbol, tf, market_family, key):
+    if market_family.startswith("Crypto"):
+        return fetch_binance(symbol,tf)
+    return fetch_twelvedata(symbol,tf,key)
+
+# ---------- Indicators ----------
+def indicators(df):
     d=df.copy()
     c=d.close
     d["ema9"]=c.ewm(span=9,adjust=False).mean()
@@ -73,192 +148,243 @@ def calc_indicators(df):
     delta=c.diff()
     gain=delta.clip(lower=0).ewm(alpha=1/14,adjust=False).mean()
     loss=(-delta.clip(upper=0)).ewm(alpha=1/14,adjust=False).mean()
-    rs=gain/(loss.replace(0,np.nan))
-    d["rsi"]=100-(100/(1+rs))
-    ema12=c.ewm(span=12,adjust=False).mean()
-    ema26=c.ewm(span=26,adjust=False).mean()
-    d["macd"]=ema12-ema26
+    rs=gain/loss.replace(0,np.nan)
+    d["rsi"]=100-100/(1+rs)
+    e12=c.ewm(span=12,adjust=False).mean()
+    e26=c.ewm(span=26,adjust=False).mean()
+    d["macd"]=e12-e26
     d["macd_signal"]=d.macd.ewm(span=9,adjust=False).mean()
     tr=pd.concat([(d.high-d.low),(d.high-c.shift()).abs(),(d.low-c.shift()).abs()],axis=1).max(axis=1)
     d["atr"]=tr.ewm(alpha=1/14,adjust=False).mean()
-    up=d.high.diff()
-    down=-d.low.diff()
-    plus_dm=np.where((up>down)&(up>0),up,0.0)
-    minus_dm=np.where((down>up)&(down>0),down,0.0)
-    atr=d.atr.replace(0,np.nan)
-    d["plus_di"]=100*pd.Series(plus_dm,index=d.index).ewm(alpha=1/14,adjust=False).mean()/atr
-    d["minus_di"]=100*pd.Series(minus_dm,index=d.index).ewm(alpha=1/14,adjust=False).mean()/atr
+    up=d.high.diff(); down=-d.low.diff()
+    pdm=pd.Series(np.where((up>down)&(up>0),up,0),index=d.index)
+    mdm=pd.Series(np.where((down>up)&(down>0),down,0),index=d.index)
+    d["plus_di"]=100*pdm.ewm(alpha=1/14,adjust=False).mean()/d.atr.replace(0,np.nan)
+    d["minus_di"]=100*mdm.ewm(alpha=1/14,adjust=False).mean()/d.atr.replace(0,np.nan)
     dx=100*(d.plus_di-d.minus_di).abs()/(d.plus_di+d.minus_di).replace(0,np.nan)
     d["adx"]=dx.ewm(alpha=1/14,adjust=False).mean()
-    d["vol_sma"]=d.volume.rolling(20).mean()
+    d["vol_avg"]=d.volume.rolling(20).mean()
     d["bb_mid"]=c.rolling(20).mean()
-    d["bb_std"]=c.rolling(20).std()
-    d["bb_upper"]=d.bb_mid+2*d.bb_std
-    d["bb_lower"]=d.bb_mid-2*d.bb_std
+    sd=c.rolling(20).std()
+    d["bb_upper"]=d.bb_mid+2*sd
+    d["bb_lower"]=d.bb_mid-2*sd
     return d
 
-def score_signal(row, prev):
+def make_signal(r):
     bull=[]; bear=[]
-    if row.ema9>row.ema21>row.ema50: bull.append("EMA trend bullish")
-    elif row.ema9<row.ema21<row.ema50: bear.append("EMA trend bearish")
-    if row.macd>row.macd_signal: bull.append("MACD bullish")
-    elif row.macd<row.macd_signal: bear.append("MACD bearish")
-    if row.plus_di>row.minus_di: bull.append("+DI confirmation")
-    elif row.minus_di>row.plus_di: bear.append("-DI confirmation")
-    if 52<=row.rsi<=68: bull.append("RSI bullish zone")
-    elif 32<=row.rsi<=48: bear.append("RSI bearish zone")
-    if row.close>row.ema200: bull.append("Above EMA200")
-    elif row.close<row.ema200: bear.append("Below EMA200")
-    if row.volume>row.vol_sma*1.15:
-        if row.close>row.open: bull.append("Volume supports bullish candle")
-        elif row.close<row.open: bear.append("Volume supports bearish candle")
-    if row.adx<16: return "NO TRADE",0,0,bull,bear,"ADX too weak: sideways/low trend strength"
-    total=max(1,len(bull)+len(bear))
-    bp=len(bull)/total*100; sp=len(bear)/total*100
-    if bp>=75 and len(bull)>=3: return "CALL",bp,sp,bull,bear,"Bullish confirmations aligned"
-    if sp>=75 and len(bear)>=3: return "PUT",bp,sp,bull,bear,"Bearish confirmations aligned"
-    return "NO TRADE",bp,sp,bull,bear,"Mixed or insufficient confirmations"
+    # weighted, explainable points; this is not a probability
+    if r.ema9>r.ema21>r.ema50: bull.append(("EMA alignment",2))
+    elif r.ema9<r.ema21<r.ema50: bear.append(("EMA alignment",2))
+    if r.close>r.ema200: bull.append(("Above EMA200",1))
+    elif r.close<r.ema200: bear.append(("Below EMA200",1))
+    if r.macd>r.macd_signal: bull.append(("MACD momentum",1))
+    elif r.macd<r.macd_signal: bear.append(("MACD momentum",1))
+    if r.plus_di>r.minus_di: bull.append(("+DI dominance",1))
+    elif r.minus_di>r.plus_di: bear.append(("-DI dominance",1))
+    if 52<=r.rsi<=68: bull.append(("RSI bullish zone",1))
+    elif 32<=r.rsi<=48: bear.append(("RSI bearish zone",1))
+    if pd.notna(r.vol_avg) and r.vol_avg>0 and r.volume>r.vol_avg*1.2:
+        if r.close>r.open: bull.append(("Volume + bullish candle",1))
+        elif r.close<r.open: bear.append(("Volume + bearish candle",1))
+    bp=sum(x[1] for x in bull); sp=sum(x[1] for x in bear)
+    denom=max(1,bp+sp)
+    bull_score=100*bp/denom; bear_score=100*sp/denom
+    if r.adx<16:
+        return "NO TRADE",bull_score,bear_score,bull,bear,"Trend strength low (ADX < 16)"
+    if bull_score>=75 and bp>=3: return "CALL",bull_score,bear_score,bull,bear,"Bullish weighted confirmations aligned"
+    if bear_score>=75 and sp>=3: return "PUT",bull_score,bear_score,bull,bear,"Bearish weighted confirmations aligned"
+    return "NO TRADE",bull_score,bear_score,bull,bear,"Mixed or insufficient confirmations"
 
-def timeframe_confirm(sym, frames):
-    out=[]
-    for f in frames:
-        try:
-            raw,_=get_klines(sym,f,220)
-            # Exclude currently forming candle using UTC time
-            now=pd.Timestamp.now(tz="UTC")
-            interval_seconds={"1m":60,"5m":300,"15m":900,"1h":3600}[f]
-            done=raw[raw.close_time < now]
-            if len(done)<80: continue
-            ind=calc_indicators(done)
-            sig,*_=score_signal(ind.iloc[-1],ind.iloc[-2])
-            out.append((f,sig,float(ind.iloc[-1].adx)))
-        except Exception:
-            out.append((f,"DATA ERROR",0))
-    return out
-
-try:
-    raw,provider=get_klines(symbol,tf,300)
+def get_completed(df, tf):
     now=pd.Timestamp.now(tz="UTC")
-    sec={"1m":60,"5m":300,"15m":900,"1h":3600}[tf]
-    # Strictly use completed candles only
-    data=raw[raw.close_time < now].copy()
-    if len(data)<210:
-        st.error("পর্যাপ্ত completed candle data পাওয়া যায়নি। কিছুক্ষণ পরে Refresh করো।")
-        st.stop()
-    ind=calc_indicators(data)
-    row=ind.iloc[-1]; prev=ind.iloc[-2]
-    signal,bull_pct,bear_pct,bull,bear,reason=score_signal(row,prev)
-    # UTC candle boundary and entry window
-    current_epoch=time.time()
-    next_open=(int(current_epoch//sec)+1)*sec
-    secs_to_close=max(0,int(next_open-current_epoch))
-    current_open=int(current_epoch//sec)*sec
-    secs_since_open=int(current_epoch-current_open)
-    # Only allow an entry consideration after completed candle signal and during user-defined window
-    entry_allowed=(secs_since_open<=entry_window and signal!="NO TRADE" and max(bull_pct,bear_pct)>=min_score)
-    # Need ensure this signal belongs to last completed candle; if at the very beginning, yes.
-    st.subheader("📡 Live completed-candle analysis")
-    st.caption(f"{symbol} • {tf} • Last completed candle: {row.close_time} • Provider: Binance public spot")
-    a,b,c,d=st.columns(4)
-    a.metric("Last price",f"{row.close:,.6f}")
-    b.metric("RSI",f"{row.rsi:.1f}")
-    c.metric("ADX",f"{row.adx:.1f}")
-    d.metric("ATR",f"{row.atr:.6f}")
-    if signal=="NO TRADE":
-        st.error("⛔ NO TRADE — confirmations are not strong/aligned.")
-    elif entry_allowed:
-        st.success(f"🟢 {signal} candidate — entry window currently OPEN (not a guarantee).")
+    return df[df.close_time < now].copy().reset_index(drop=True)
+
+# ---------- Top-level tabs ----------
+tab_overview, tab_scanner, tab_journal, tab_guide = st.tabs(["📊 Overview", "🌐 Market Scanner", "🧪 Paper Journal", "📘 How to use"])
+
+with tab_overview:
+    try:
+        with st.spinner(f"{asset} market data loading..."):
+            raw, provider=load_data(asset,timeframe,family,td_key)
+            done=get_completed(raw,timeframe)
+            if len(done)<205:
+                st.error("যথেষ্ট completed candle data নেই। কিছুক্ষণ পরে আবার চেষ্টা করো।")
+                st.stop()
+            ind=indicators(done)
+            r=ind.iloc[-1]
+            sig,bull_score,bear_score,bull,bear,why=make_signal(r)
+            now_epoch=time.time()
+            tf_sec=TF_SECONDS[timeframe]
+            candle_start=int(now_epoch//tf_sec)*tf_sec
+            seconds_since=int(now_epoch-candle_start)
+            seconds_to_next=max(0,int((candle_start+tf_sec)-now_epoch))
+            entry_open=(sig!="NO TRADE" and max(bull_score,bear_score)>=signal_threshold and seconds_since<=entry_window)
+            direction_score=max(bull_score,bear_score)
+            st.caption(f"{asset_label} · {timeframe} · {provider} · Last completed candle: {r.close_time}")
+            m1,m2,m3,m4=st.columns(4)
+            m1.metric("Last completed close",f"{r.close:,.5f}")
+            m2.metric("RSI",f"{r.rsi:.1f}")
+            m3.metric("ADX",f"{r.adx:.1f}")
+            m4.metric("ATR",f"{r.atr:.5f}")
+            css="signal-call" if sig=="CALL" else "signal-put" if sig=="PUT" else "signal-none"
+            state_text=("ENTRY OBSERVATION WINDOW OPEN" if entry_open else "WAIT / NO ENTRY WINDOW" if sig!="NO TRADE" else "NO TRADE")
+            st.markdown(f'<div class="{css}"><h3 style="margin:0">Signal: {sig}</h3><b>{state_text}</b><br/>Bull alignment: {bull_score:.0f}% · Bear alignment: {bear_score:.0f}%<br/><span class="small-muted">Score = indicator alignment, not win probability.</span></div>',unsafe_allow_html=True)
+            st.subheader("⏱️ Smart timing engine")
+            t1,t2,t3=st.columns(3)
+            t1.metric("Next candle opens in",f"{seconds_to_next}s")
+            t2.metric("Seconds since current candle opened",f"{seconds_since}s")
+            t3.metric("Entry observation window",f"{entry_window}s")
+            if sig=="NO TRADE":
+                st.info("এখন ট্রেড নয়। নতুন completed candle এবং শক্তিশালী confirmation-এর জন্য অপেক্ষা করো।")
+            elif entry_open:
+                st.success(f"{sig} candidate: configured {entry_window}-second observation window is open. Broker quote/candle must independently agree.")
+            else:
+                st.warning(f"{sig} candidate পাওয়া গেছে, কিন্তু নির্ধারিত observation window বন্ধ। পরের completed candle পর্যন্ত অপেক্ষা করো।")
+            st.caption("সময়টি selected data-provider candle clock। এটি broker-এর entry timer নয় এবং ট্রেডে প্রবেশের নির্দেশ নয়।")
+
+            st.subheader("🎯 Entry & risk research")
+            c1,c2,c3=st.columns(3)
+            c1.metric("Analysis reference",f"{r.close:,.5f}")
+            if sig=="CALL":
+                invalid=r.close-1.2*r.atr; target=r.close+1.5*r.atr
+            elif sig=="PUT":
+                invalid=r.close+1.2*r.atr; target=r.close-1.5*r.atr
+            else:
+                invalid=np.nan; target=np.nan
+            c2.metric("Invalidation reference",f"{invalid:,.5f}" if pd.notna(invalid) else "—")
+            c3.metric("ATR target reference",f"{target:,.5f}" if pd.notna(target) else "—")
+            st.write("**Bullish evidence:** " + (" · ".join(x[0] for x in bull) if bull else "None"))
+            st.write("**Bearish evidence:** " + (" · ".join(x[0] for x in bear) if bear else "None"))
+            st.write("**Decision explanation:** " + why)
+            st.caption("Reference levels are chart-analysis levels, not binary broker execution prices or guaranteed targets.")
+
+            st.subheader("📈 Interactive real-market chart")
+            view=ind.tail(150)
+            fig=make_subplots(rows=2,cols=1,shared_xaxes=True,vertical_spacing=.04,row_heights=[.72,.28])
+            fig.add_trace(go.Candlestick(x=view.close_time,open=view.open,high=view.high,low=view.low,close=view.close,name="Candles"),row=1,col=1)
+            for col,label in [("ema9","EMA 9"),("ema21","EMA 21"),("ema50","EMA 50")]:
+                fig.add_trace(go.Scatter(x=view.close_time,y=view[col],mode="lines",name=label),row=1,col=1)
+            fig.add_trace(go.Scatter(x=view.close_time,y=view.bb_upper,mode="lines",name="BB Upper",line=dict(dash="dot")),row=1,col=1)
+            fig.add_trace(go.Scatter(x=view.close_time,y=view.bb_lower,mode="lines",name="BB Lower",line=dict(dash="dot")),row=1,col=1)
+            fig.add_trace(go.Bar(x=view.close_time,y=view.volume,name="Volume"),row=2,col=1)
+            fig.update_layout(height=620,template="plotly_dark",xaxis_rangeslider_visible=False,legend_orientation="h",
+                              margin=dict(l=10,r=10,t=30,b=10),hovermode="x unified")
+            fig.update_yaxes(title_text="Price",row=1,col=1)
+            fig.update_yaxes(title_text="Volume",row=2,col=1)
+            st.plotly_chart(fig,use_container_width=True)
+            st.link_button("Open same market on TradingView",f"https://www.tradingview.com/chart/?symbol=BINANCE%3A{asset}" if family.startswith("Crypto") else f"https://www.tradingview.com/chart/?symbol={asset.replace('/','')}")
+
+            st.subheader("🧭 Multi-timeframe intelligence")
+            mtf_rows=[]
+            for f in ["1m","5m","15m","1h"]:
+                try:
+                    md,_=load_data(asset,family.startswith("Crypto") and f or f,family,td_key)
+                    md=get_completed(md,f)
+                    mi=indicators(md)
+                    ms,bs,ss,_,_,_=make_signal(mi.iloc[-1])
+                    mtf_rows.append({"Timeframe":f,"Signal":ms,"Bull score":round(bs),"Bear score":round(ss),"ADX":round(float(mi.iloc[-1].adx),1)})
+                except Exception as ex:
+                    mtf_rows.append({"Timeframe":f,"Signal":"DATA ERROR","Bull score":"—","Bear score":"—","ADX":"—"})
+            mtf_df=pd.DataFrame(mtf_rows)
+            st.dataframe(mtf_df,use_container_width=True,hide_index=True)
+            matching=sum(1 for q in mtf_rows if q["Signal"]==sig and sig in ["CALL","PUT"])
+            st.metric("Same-direction timeframe confirmations",f"{matching}/4")
+            if matching<3:
+                st.warning("৪টির মধ্যে অন্তত ৩টি timeframe একমত নয়। সতর্ক থাকো; NO TRADE বিবেচনা করো।")
+
+            st.subheader("🔊 Bengali voice assistant")
+            voice=f"{asset_label}। {sig} সিগন্যাল। RSI {r.rsi:.1f}, ADX {r.adx:.1f}। "
+            if sig=="NO TRADE": voice+="এখন ট্রেড নয়।"
+            elif entry_open: voice+=f"পর্যবেক্ষণ সময়সীমা খোলা, {entry_window} সেকেন্ড। ব্রোকারের দাম ও ক্যান্ডেল যাচাই করুন।"
+            else: voice+="এন্ট্রি পর্যবেক্ষণ সময়সীমা বন্ধ। পরবর্তী completed candle-এর জন্য অপেক্ষা করুন।"
+            st.code(voice)
+            if st.button("▶️ বাংলা ভয়েস শুনুন",key="voice_overview"):
+                voice_js=json.dumps(voice,ensure_ascii=False)
+                components.html(f"""<script>
+                const t={voice_js};
+                if ('speechSynthesis' in window) {{
+                  window.speechSynthesis.cancel();
+                  const u=new SpeechSynthesisUtterance(t); u.lang='bn-BD'; u.rate=0.9;
+                  window.speechSynthesis.speak(u);
+                }}
+                </script><div>Voice request sent to browser.</div>""",height=42)
+            st.caption("Voice depends on browser/device Bengali speech support. It may not speak while the app is in background.")
+            st.caption(f"Last refreshed: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}")
+    except Exception as e:
+        st.error(f"Market data could not be loaded: {e}")
+        st.info("Crypto-তে Binance public API restriction হতে পারে। Forex/Metals-এর জন্য Twelve Data API key ও provider quota দরকার।")
+
+with tab_scanner:
+    st.subheader("🌐 Multi-market scanner")
+    st.write("Crypto watchlist-এর selected বাজারগুলো একই timeframe-এ স্ক্যান করো।")
+    watch_labels=st.multiselect("Choose markets",list(CRYPTO.keys()),default=list(CRYPTO.keys())[:5])
+    scan_tf=st.selectbox("Scanner timeframe",["1m","5m","15m","1h"],index=1,key="scan_tf")
+    if st.button("🔎 Scan selected markets",key="run_scanner"):
+        results=[]
+        progress=st.progress(0)
+        for i,label in enumerate(watch_labels):
+            sym=CRYPTO[label]
+            try:
+                sd,_=fetch_binance(sym,scan_tf,240)
+                sd=get_completed(sd,scan_tf)
+                si=indicators(sd)
+                ss,bs,be,_,_,why=make_signal(si.iloc[-1])
+                results.append({"Market":sym,"Signal":ss,"Bull alignment":round(bs),"Bear alignment":round(be),"RSI":round(float(si.iloc[-1].rsi),1),"ADX":round(float(si.iloc[-1].adx),1),"Reason":why})
+            except Exception as ex:
+                results.append({"Market":sym,"Signal":"DATA ERROR","Bull alignment":"—","Bear alignment":"—","RSI":"—","ADX":"—","Reason":str(ex)[:90]})
+            progress.progress((i+1)/max(1,len(watch_labels)))
+        if results:
+            st.dataframe(pd.DataFrame(results),use_container_width=True,hide_index=True)
+            st.caption("Scanner scores are indicator alignment only, not win probability or guaranteed trade recommendations.")
     else:
-        st.warning(f"🕒 {signal} candidate detected, but entry window is CLOSED. Wait for next completed candle.")
-    st.subheader("⏱️ Smart timing")
-    x,y,z=st.columns(3)
-    x.metric("Next candle opens in",f"{secs_to_close}s")
-    y.metric("Seconds since current candle opened",f"{secs_since_open}s")
-    z.metric("Entry window",f"{entry_window}s")
-    if signal!="NO TRADE":
-        if entry_allowed:
-            st.write(f"**Status:** এই সিগন্যালের জন্য নির্ধারিত {entry_window} সেকেন্ডের সময়সীমা চলছে।")
-        else:
-            st.write("**Status:** এখন এন্ট্রি-উইন্ডো বন্ধ। পরবর্তী completed candle ও নতুন confirmation না পাওয়া পর্যন্ত অপেক্ষা করো।")
-    st.caption("এটি শুধু Binance candle boundary/সময়। Broker-এর candle, quote, payout ও expiry আলাদা হতে পারে।")
+        st.info("Markets select করে Scan selected markets চাপো।")
 
-    st.subheader("🎯 Entry intelligence")
-    st.write(f"**Signal:** {signal} | **Bull score:** {bull_pct:.0f}% | **Bear score:** {bear_pct:.0f}%")
-    st.write(f"**Analysis reference price:** {row.close:,.6f}")
-    if signal=="CALL":
-        st.write(f"**Invalidation reference:** {row.close-row.atr*1.2:,.6f}  |  **ATR target reference:** {row.close+row.atr*1.5:,.6f}")
-    elif signal=="PUT":
-        st.write(f"**Invalidation reference:** {row.close+row.atr*1.2:,.6f}  |  **ATR target reference:** {row.close-row.atr*1.5:,.6f}")
-    st.caption("এই reference level binary broker-এর execution entry/SL/TP নয়। Binary trade-এ payout ও expiry settlement আলাদা; level-গুলোকে সরাসরি broker order হিসেবে ব্যবহার কোরো না।")
-    st.write("**Bullish reasons:** " + ("; ".join(bull) if bull else "None"))
-    st.write("**Bearish reasons:** " + ("; ".join(bear) if bear else "None"))
-    st.write("**Decision reason:** " + reason)
-
-    st.subheader("🧭 Multi-timeframe confirmation")
-    with st.spinner("1m / 5m / 15m / 1h completed candles যাচাই হচ্ছে..."):
-        mtf=timeframe_confirm(symbol,["1m","5m","15m","1h"])
-    if mtf:
-        mdf=pd.DataFrame(mtf,columns=["Timeframe","Signal","ADX"])
-        st.dataframe(mdf,use_container_width=True,hide_index=True)
-        same=sum(1 for _,s,_ in mtf if s==signal and s in ["CALL","PUT"])
-        st.write(f"একই দিকের confirmation: {same}/{len(mtf)} timeframe")
-    else:
-        same=0
-        st.info("MTF data পাওয়া যায়নি; এই অবস্থায় trade এড়িয়ে যাও।")
-
-    st.subheader("📈 Recent price chart")
-    chart=ind.tail(100).set_index("close_time")[["close","ema9","ema21","ema50"]]
-    st.line_chart(chart)
-    st.link_button("TradingView-এ চার্ট দেখো",f"https://www.tradingview.com/chart/?symbol=BINANCE%3A{symbol}")
-
-    # voice text; browser TTS runs in iframe. User can use manual or optional auto alert.
-    st.subheader("🔊 বাংলা Voice Assistant")
-    voice_text=f"{symbol}। {signal} সিগন্যাল। RSI {row.rsi:.1f}, ADX {row.adx:.1f}। "
-    if entry_allowed:
-        voice_text += f"এন্ট্রি বিবেচনার সময়সীমা চলছে, সর্বোচ্চ {entry_window} সেকেন্ড। ব্রোকারের দাম ও ক্যান্ডেল মিলিয়ে যাচাই করুন।"
-    elif signal!="NO TRADE":
-        voice_text += "এন্ট্রি সময়সীমা বন্ধ। পরবর্তী completed candle-এর জন্য অপেক্ষা করুন।"
-    else:
-        voice_text += "এখন ট্রেড নয়।"
-    st.code(voice_text)
-    if st.button("▶️ বাংলা ভয়েস শুনুন"):
-        safe=voice_text.replace("\\"," ").replace("'","")
-        components.html(f"""<script>
-        const msg = new SpeechSynthesisUtterance('{safe}');
-        msg.lang='bn-BD'; msg.rate=0.92; window.speechSynthesis.cancel(); window.speechSynthesis.speak(msg);
-        </script><p>ভয়েস চালু করার চেষ্টা করা হয়েছে।</p>""",height=45)
-    if auto_voice and signal!="NO TRADE":
-        # Auto voice on refresh can repeat; warn user. No background audio guarantee.
-        st.info("Auto voice is enabled. Browser may block repeated background speech; tap the voice button if silent.")
-
-    st.subheader("🧪 Manual paper journal")
-    with st.form("journal"):
-        direction=st.selectbox("Paper direction",["CALL","PUT"])
-        stake=st.number_input("Virtual stake (USDT)",min_value=1.0,value=5.0,step=1.0)
-        payout=st.slider("Assumed payout (%)",40,100,85)
-        result=st.selectbox("Result",["WIN","LOSS","DRAW"])
-        submitted=st.form_submit_button("Add paper record")
-    if "journal" not in st.session_state: st.session_state.journal=[]
+with tab_journal:
+    st.subheader("🧪 Paper trading journal")
+    st.caption("শুধু virtual record; কোনো real order place হয় না।")
+    with st.form("paper_record_form",clear_on_submit=True):
+        j1,j2,j3=st.columns(3)
+        j_market=j1.selectbox("Market",list(CRYPTO.values()),key="journal_market")
+        j_direction=j2.selectbox("Direction",["CALL","PUT"],key="journal_direction")
+        j_stake=j3.number_input("Virtual stake (USDT)",min_value=0.1,value=5.0,step=0.5,key="journal_stake")
+        j4,j5=st.columns(2)
+        j_payout=j4.slider("Assumed payout (%)",40,100,85,key="journal_payout")
+        j_result=j5.selectbox("Manual result",["WIN","LOSS","DRAW"],key="journal_result")
+        submitted=st.form_submit_button("➕ Save paper result")
     if submitted:
-        pnl=stake*payout/100 if result=="WIN" else (-stake if result=="LOSS" else 0)
-        st.session_state.journal.append({"time":datetime.now(timezone.utc).isoformat(),"market":symbol,"timeframe":tf,"direction":direction,"stake":stake,"payout":payout,"result":result,"pnl":round(pnl,4)})
-    if st.session_state.journal:
-        jdf=pd.DataFrame(st.session_state.journal)
-        st.dataframe(jdf,use_container_width=True,hide_index=True)
-        st.download_button("Download journal CSV",jdf.to_csv(index=False).encode("utf-8"),"mira_paper_journal.csv","text/csv")
+        pnl=round(j_stake*j_payout/100,4) if j_result=="WIN" else round(-j_stake,4) if j_result=="LOSS" else 0.0
+        st.session_state.paper_records.append({"UTC time":datetime.now(timezone.utc).isoformat(),"Market":j_market,"Direction":j_direction,"Stake":j_stake,"Payout %":j_payout,"Result":j_result,"Virtual P/L":pnl})
+        st.success("Paper record saved.")
+    if st.session_state.paper_records:
+        journal_df=pd.DataFrame(st.session_state.paper_records)
+        st.dataframe(journal_df,use_container_width=True,hide_index=True)
+        wins=sum(1 for x in st.session_state.paper_records if x["Result"]=="WIN")
+        losses=sum(1 for x in st.session_state.paper_records if x["Result"]=="LOSS")
+        net=sum(x["Virtual P/L"] for x in st.session_state.paper_records)
+        q1,q2,q3=st.columns(3)
+        q1.metric("Wins",wins); q2.metric("Losses",losses); q3.metric("Virtual net P/L",f"{net:.2f} USDT")
+        st.download_button("⬇️ Download CSV",journal_df.to_csv(index=False).encode("utf-8"),"mira_ai_v8_paper_journal.csv","text/csv")
+        if st.button("Clear paper journal",key="clear_paper"):
+            st.session_state.paper_records=[]
+            st.rerun()
+    else:
+        st.info("এখনো কোনো paper record নেই।")
 
-    st.caption(f"Data source endpoint: {provider} • Last update UTC: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')}")
-except Exception as e:
-    st.error(f"Market data could not be loaded: {e}")
-    st.info("নেটওয়ার্ক/অঞ্চলভিত্তিক API restriction বা provider limit হতে পারে। কিছুক্ষণ পরে চেষ্টা করো।")
+with tab_guide:
+    st.subheader("📘 MIRA AI V8 কীভাবে ব্যবহার করবে")
+    st.markdown("""
+**১. Crypto:** কোনো API key ছাড়াই Binance public spot candle ব্যবহার করে। Binance endpoint তোমার সার্ভার/অঞ্চলে ব্লক হলে data error দেখাবে।
+
+**২. Forex / Gold / Silver:** Twelve Data provider key প্রয়োজন। Sidebar-এ key বসাতে হবে, অথবা Streamlit Secrets-এ `TWELVE_DATA_API_KEY` যোগ করতে হবে। Free plan-এ request limit থাকতে পারে।
+
+**৩. Signal:** EMA, RSI, MACD, ADX/DI, volume context মিলিয়ে ব্যাখ্যাযোগ্য weighted alignment তৈরি হয়। এটি machine-learning prediction নয়, এবং score win probability নয়।
+
+**৪. Entry timer:** শেষ সম্পূর্ণ candle-এর signal-কে পরবর্তী candle-এর প্রথম নির্ধারিত কয়েক সেকেন্ডে পর্যবেক্ষণের জন্য দেখায়। Broker candle/quote আলাদা হলে এই সময় ব্যবহার করা যাবে না।
+
+**৫. Binary platform:** Quotex OTC feed, broker payout, spread, expiry settlement বা order execution সংযুক্ত নয়। OTC-কে real global market বলা হয় না।
+
+**৬. নিরাপত্তা:** Broker password, OTP, cookies বা recovery code কখনো দেবে না। আগে দীর্ঘ সময় demo/paper test করো।
+""")
 
 st.divider()
-st.subheader("⚠️ গুরুত্বপূর্ণ সীমাবদ্ধতা")
-st.markdown("""
-- ১০০% accuracy/profit কোনো AI দিতে পারে না; score হলো indicator alignment, win probability নয়।
-- এই সংস্করণে Binance public spot candle; tick-by-tick বা broker feed নয়।
-- Quotex OTC, broker quote, payout, spread ও expiry settlement সংযুক্ত নয়।
-- MTF agreement না থাকলে বা data error হলে trade এড়িয়ে যাও।
-- Auto refresh ও countdown browser/server timing-এর উপর নির্ভরশীল; একে broker entry clock মনে কোরো না।
-- কোনো broker password, OTP, cookie বা recovery code দেবে না। অটোমেটিক trade placement নেই।
-""")
+st.caption("MIRA AI V8 · Free-first · Explainable research · Demo-first · Manual execution only")
